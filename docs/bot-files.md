@@ -10,7 +10,7 @@ fichiers sont **propres à chaque bot** : un chemin n'est visible que du bot qui
 - `await bc.files.delete(path)` : vrai si le fichier existait.
 - `await bc.files.exists(path)`.
 - `await bc.files.attach(path, name?)` : pièce jointe (`$fileAttach`) à mettre dans `files: [...]` d'un message, comme `bc.canvas.attach`.
-  10 Mo au plus (`file_too_large` au-delà) ; `name` par défaut la fin du chemin, `.bin` ajouté s'il n'a pas d'extension.
+  10 Mo au plus (`file_too_large_to_attach` au-delà) ; `name` par défaut la fin du chemin, `.bin` ajouté s'il n'a pas d'extension.
 - `await bc.files.url(path, { minutes? })` : lien de lecture temporaire (1 h par défaut, 7 jours au plus). Les images, l'audio,
   la vidéo, le texte brut et le PDF s'ouvrent dans le navigateur, le reste se télécharge.
   `await bc.files.url(path, { permanent: true })` rend un lien sans expiration (`$fileURL[chemin;permanent]`) : il ne meurt
@@ -24,7 +24,7 @@ fichiers sont **propres à chaque bot** : un chemin n'est visible que du bot qui
   (`interaction.fields.getUploadedFiles('champ').first()`) ou son adresse ; l'image (PNG, JPEG, GIF, WebP d'après ses octets)
   fait 10 Mo au plus, sinon `file_not_image` ou `file_too_large`. `path` par défaut : `uploads/<id>.<extension>`.
 
-Une opération qui échoue rejette avec une erreur dont `code` vaut `file_not_found`, `file_too_large`,
+Une opération qui échoue rejette avec une erreur dont `code` vaut `file_not_found`, `file_too_large`, `file_too_large_to_attach`,
 `file_quota_exceeded`, `file_invalid_path` ou `files_unavailable` (runner self-hosted : pas de Manager). `bc.files.lastError()`
 rend le dernier code. Mêmes codes que `$fileUpload`, `$fileRead`, `$fileList`, `$fileDelete`, `$fileExists`, `$fileURL` en BDFD.
 

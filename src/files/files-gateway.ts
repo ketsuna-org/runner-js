@@ -7,8 +7,8 @@
  * rejettent `files_unavailable`.
  */
 
-/** Taille maximale d'un fichier : la même que celle du Manager et du dossier local du desktop. */
-export const FILE_MAX_BYTES = 25 * 1024 * 1024;
+/** Plafond absolu d'un fichier : celui du Manager (la limite réelle suit le forfait, de 25 à 200 Mo, et le Manager la fait respecter). */
+export const FILE_MAX_BYTES = 200 * 1024 * 1024;
 
 export interface BotFileInfo {
   path: string;

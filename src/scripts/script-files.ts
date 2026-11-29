@@ -48,7 +48,7 @@ export interface BcFiles {
   saveUpload(upload: string | { url: string; id?: string }, path?: string): Promise<string>;
   /**
    * Pièce jointe (`$fileAttach`) : lit le fichier et rend un `AttachmentBuilder` à mettre dans `files: [...]`.
-   * 10 Mo au plus (limite d'envoi de Discord), sinon rejette `file_too_large`. `name` : nom affiché, par défaut la fin du chemin.
+   * 10 Mo au plus (limite d'envoi de Discord), sinon rejette `file_too_large_to_attach`. `name` : nom affiché, par défaut la fin du chemin.
    */
   attach(path: string, name?: string): Promise<AttachmentBuilder>;
   /** Code de la dernière erreur d'une opération `bc.files`, vide si elle a réussi. */
@@ -234,7 +234,7 @@ export function createBcFiles(
       run(async (gw, id) => {
         const { data } = await gw.get(id, String(path));
         if (data.length > BC_FILES_MAX_ATTACH_BYTES) {
-          throw new FilesGatewayError('file_too_large');
+          throw new FilesGatewayError('file_too_large_to_attach');
         }
         return new AttachmentBuilder(Buffer.from(data), { name: botFileAttachName(String(path), name) });
       }),

@@ -107,7 +107,7 @@ describe('bc.files', () => {
     expect((await files.attach('exports/notes', 'mémo')).name).toBe('mémo.bin');
     expect((await files.attach('exports/rapport.csv', 'classement.csv')).name).toBe('classement.csv');
     await files.put('big.bin', new Uint8Array(11 * 1024 * 1024));
-    await expect(files.attach('big.bin')).rejects.toMatchObject({ code: 'file_too_large' });
+    await expect(files.attach('big.bin')).rejects.toMatchObject({ code: 'file_too_large_to_attach' });
     await expect(files.attach('absent')).rejects.toMatchObject({ code: 'file_not_found' });
   });
 
