@@ -1,6 +1,6 @@
 /**
- * Fichiers des bots (`bc.files`), à parité avec `$fileUpload`, `$fileRead`, `$fileList`, `$fileDelete`, `$fileExists`
- * et `$fileURL` du moteur BDFD.
+ * Fichiers des bots (`bc.files`), à parité avec `$fileUpload`, `$fileRead`, `$fileList`, `$fileDelete`, `$fileExists`,
+ * `$fileURL`, `$fileSaveURL`, `$fileCount` et `$saveUploadedImage` du moteur BDFD.
  *
  * Les fichiers vivent dans le stockage du compte du propriétaire (quota du compte), côté Manager, propres à chaque bot.
  * Un runner self-hosted n'a pas les variables d'un runner géré : aucune passerelle n'est installée et les fonctions
@@ -30,7 +30,8 @@ export interface FilesGateway {
   list(botId: string, prefix: string, limit: number, after: string): Promise<BotFileInfo[]>;
   delete(botId: string, path: string): Promise<boolean>;
   exists(botId: string, path: string): Promise<boolean>;
-  url(botId: string, path: string, ttlSeconds: number): Promise<string>;
+  /** Lien de lecture : temporaire (`ttlSeconds`), ou sans expiration quand `permanent` est vrai. */
+  url(botId: string, path: string, ttlSeconds: number, permanent?: boolean): Promise<string>;
 }
 
 let installed: FilesGateway | null = null;
@@ -159,11 +160,11 @@ export class ManagedFilesGateway implements FilesGateway {
     return Boolean(((await response.json()) as { exists?: boolean }).exists);
   }
 
-  async url(botId: string, path: string, ttlSeconds: number): Promise<string> {
+  async url(botId: string, path: string, ttlSeconds: number, permanent = false): Promise<string> {
     const response = await this.#request(this.#url(botId, 'url'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, ttl_seconds: ttlSeconds }),
+      body: JSON.stringify({ path, ttl_seconds: ttlSeconds, ...(permanent ? { permanent: true } : {}) }),
     });
     return String(((await response.json()) as { url?: string }).url ?? '');
   }
