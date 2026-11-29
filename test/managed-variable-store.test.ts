@@ -59,3 +59,44 @@ describe('ManagedVariableStore', () => {
     expect(calls[3].url).toContain('/all/delete');
   });
 });
+
+describe('ManagedVariableStore: refus définitifs', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    ManagedVariableStore.onBotRevoked = null;
+  });
+
+  it('un 413 n’est pas rejoué', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response('{"error":"bot_variable_limit_exceeded"}', { status: 413 });
+    }) as unknown as typeof fetch;
+    const store = new ManagedVariableStore({
+      baseUrl: 'http://m',
+      token: 't',
+      resilience: { writeCoalesceMs: 0 },
+    });
+    for (let i = 0; i < 3; i++) {
+      await expect(store.setGlobalVariable('b', 'big', 'x')).rejects.toThrow('too large');
+    }
+    expect(calls).toBe(1);
+    store.dispose();
+  });
+
+  it('bot_not_synced répété déclenche onBotRevoked', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response('{"error":"bot_not_synced"}', { status: 404 });
+    }) as unknown as typeof fetch;
+    const revoked: string[] = [];
+    ManagedVariableStore.onBotRevoked = (id) => revoked.push(id);
+    const store = new ManagedVariableStore({ baseUrl: 'http://m', token: 't' });
+    for (let i = 0; i < 6; i++) await store.getGlobalVariables('b').catch(() => undefined);
+    expect(revoked).toEqual(['b']);
+    expect(calls).toBe(3);
+    store.dispose();
+  });
+});

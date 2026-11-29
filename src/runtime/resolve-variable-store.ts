@@ -22,6 +22,11 @@ export async function resolveVariableStore(
   const managedToken = env.managedRunnerToken.trim();
   if (managedApi && managedToken) {
     console.info('[VariableStore] Using managed store (Manager API)');
+    // Un runner JS porte un seul bot : si le Manager ne le lui reconnaît plus, on sort (le pod se réenregistre).
+    ManagedVariableStore.onBotRevoked = (botId) => {
+      console.warn(`[VariableStore] Bot ${botId} revoked by the Manager, exiting.`);
+      setTimeout(() => process.exit(0), 500);
+    };
     return new ManagedVariableStore({ baseUrl: managedApi, token: managedToken });
   }
 
