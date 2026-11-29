@@ -10,11 +10,21 @@ fichiers sont **propres à chaque bot** : un chemin n'est visible que du bot qui
 - `await bc.files.delete(path)` : vrai si le fichier existait.
 - `await bc.files.exists(path)`.
 - `await bc.files.attach(path, name?)` : pièce jointe (`$fileAttach`) à mettre dans `files: [...]` d'un message, comme `bc.canvas.attach`.
-  10 Mo au plus (`file_too_large` au-delà) ; `name` par défaut la fin du chemin, `.bin` ajouté s'il n'a pas d'extension.
+  10 Mo au plus (`file_too_large_to_attach` au-delà) ; `name` par défaut la fin du chemin, `.bin` ajouté s'il n'a pas d'extension.
 - `await bc.files.url(path, { minutes? })` : lien de lecture temporaire (1 h par défaut, 7 jours au plus). Les images, l'audio,
   la vidéo, le texte brut et le PDF s'ouvrent dans le navigateur, le reste se télécharge.
+  `await bc.files.url(path, { permanent: true })` rend un lien sans expiration (`$fileURL[chemin;permanent]`) : il ne meurt
+  qu'avec le fichier.
+- `await bc.files.saveFromUrl(path, url, { contentType? })` (`$fileSaveURL`) : télécharge une adresse http(s) et la range dans
+  les fichiers du bot. Rejette `file_invalid_url`, `file_download_failed` ou `file_too_large` (25 Mo). En mode pool, seules les
+  adresses publiques sont acceptées.
+- `await bc.files.count(prefix?)` (`$fileCount`) : nombre de fichiers, 1000 au plus.
+- `await bc.files.saveUpload(upload, path?)` (`$saveUploadedImage`) : garde l'image envoyée dans une modale, dont le lien
+  Discord expire en 24 h, et rend son lien permanent. `upload` est la pièce jointe de discord.js
+  (`interaction.fields.getUploadedFiles('champ').first()`) ou son adresse ; l'image (PNG, JPEG, GIF, WebP d'après ses octets)
+  fait 10 Mo au plus, sinon `file_not_image` ou `file_too_large`. `path` par défaut : `uploads/<id>.<extension>`.
 
-Une opération qui échoue rejette avec une erreur dont `code` vaut `file_not_found`, `file_too_large`,
+Une opération qui échoue rejette avec une erreur dont `code` vaut `file_not_found`, `file_too_large`, `file_too_large_to_attach`,
 `file_quota_exceeded`, `file_invalid_path` ou `files_unavailable` (runner self-hosted : pas de Manager). `bc.files.lastError()`
 rend le dernier code. Mêmes codes que `$fileUpload`, `$fileRead`, `$fileList`, `$fileDelete`, `$fileExists`, `$fileURL` en BDFD.
 

@@ -123,6 +123,43 @@ export class ManagedVariableStore implements VariableDatabase {
   >();
   private warmTimer: ReturnType<typeof setInterval> | null = null;
 
+  /**
+   * Appelé une fois quand le Manager répond `bot_not_synced` plusieurs fois de suite pour un bot :
+   * ce nœud n'en a plus la charge, le runner doit s'arrêter au lieu d'interroger le Manager à l'infini.
+   */
+  static onBotRevoked: ((botId: string) => void) | null = null;
+  private static readonly REVOKE_THRESHOLD = 3;
+  private static readonly REJECT_TTL_MS = 5 * 60_000;
+  private readonly notSyncedStreak = new Map<string, number>();
+  private readonly revokedBots = new Set<string>();
+  /** Écritures refusées en 4xx (valeur trop grosse...) : même écriture, même refus, sans nouvel appel. */
+  private readonly rejected = new Map<string, { until: number; message: string }>();
+
+  private throwIfRevoked(botId: string): void {
+    if (this.revokedBots.has(botId)) {
+      throw new Error(`[ManagedVariableStore] Bot ${botId} is no longer assigned to this runner.`);
+    }
+  }
+
+  private trackAssignment(botId: string, status: number, text: string): void {
+    if (status === 404 && text.includes('bot_not_synced')) {
+      const streak = (this.notSyncedStreak.get(botId) ?? 0) + 1;
+      this.notSyncedStreak.set(botId, streak);
+      if (streak >= ManagedVariableStore.REVOKE_THRESHOLD && !this.revokedBots.has(botId)) {
+        this.revokedBots.add(botId);
+        this.warmBots.delete(botId);
+        this.log(`[ManagedVariableStore] Bot ${botId} is not assigned to this runner (bot_not_synced x${streak}): stopping it.`);
+        try {
+          ManagedVariableStore.onBotRevoked?.(botId);
+        } catch {
+          // ignoré
+        }
+      }
+    } else if (status < 400) {
+      this.notSyncedStreak.delete(botId);
+    }
+  }
+
   constructor(options: ManagedVariableStoreOptions) {
     const trimmed = options.baseUrl.trim();
     this.baseUrl = trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed;
@@ -339,6 +376,13 @@ export class ManagedVariableStore implements VariableDatabase {
   }
 
   private async postNow(botId: string, suffix: string, body: Record<string, unknown>): Promise<unknown> {
+    this.throwIfRevoked(botId);
+    const rejectKey = `${this.coalesceKey(botId, suffix, body)}\u001f${JSON.stringify(body.value ?? null)}`;
+    const known = this.rejected.get(rejectKey);
+    if (known) {
+      if (Date.now() < known.until) throw new Error(known.message);
+      this.rejected.delete(rejectKey);
+    }
     this.invalidateFresh(botId, suffix, body);
     const queueable = QUEUEABLE_WRITES.has(suffix);
     // Garder l'ordre des écritures : on rejoue d'abord ce qui attend.
@@ -374,8 +418,18 @@ export class ManagedVariableStore implements VariableDatabase {
     }
     if (response.status >= 400) {
       const text = await response.text();
-      throw new Error(`[ManagedVariableStore] API error (${suffix}): ${response.status} - ${text}`);
+      this.trackAssignment(botId, response.status, text);
+      const message =
+        response.status === 413
+          ? `Variable "${String(body.key ?? '')}" refused: the value is too large (limit reached, nothing was saved).`
+          : `[ManagedVariableStore] API error (${suffix}): ${response.status} - ${text}`;
+      if (response.status < 500) {
+        if (this.rejected.size > 500) this.rejected.clear();
+        this.rejected.set(rejectKey, { until: Date.now() + ManagedVariableStore.REJECT_TTL_MS, message });
+      }
+      throw new Error(message);
     }
+    this.trackAssignment(botId, response.status, '');
     this.patchCacheAfterWrite(botId, suffix, body);
     if (response.status === 204) {
       return null;
@@ -389,6 +443,7 @@ export class ManagedVariableStore implements VariableDatabase {
     suffix: string,
     query: Record<string, string | undefined>,
   ): Promise<unknown> {
+    this.throwIfRevoked(botId);
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value != null && value.length > 0) {
@@ -438,6 +493,11 @@ export class ManagedVariableStore implements VariableDatabase {
       return this.degradedGet(botId, suffix, query, url, error.detail);
     }
     if (response.status === 404) {
+      const notFoundText = await response.text();
+      this.trackAssignment(botId, 404, notFoundText);
+      if (this.revokedBots.has(botId)) {
+        throw new Error(`[ManagedVariableStore] Bot ${botId} is no longer assigned to this runner.`);
+      }
       this.remember(url, 'null');
       this.markFresh(suffix, url);
       return null;
@@ -446,6 +506,7 @@ export class ManagedVariableStore implements VariableDatabase {
       const text = await response.text();
       throw new Error(`[ManagedVariableStore] API error (${suffix}): ${response.status} - ${text}`);
     }
+    this.trackAssignment(botId, response.status, '');
     const text = await response.text();
     if (text.length === 0) return null;
     if (suffix !== '/global/list' || text.length <= this.cfg.maxWarmBytes) {
