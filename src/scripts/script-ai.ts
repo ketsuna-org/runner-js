@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { createBcWs, type BcWs } from './script-ws.js';
 import { createBcAlert, type BcAlert } from './script-bc-alert.js';
+import { createBcDiscord, createBcPresence, type BcDiscord, type BcPresence } from './script-bc-discord.js';
 import { getDocumentsGateway } from '../documents/documents-gateway.js';
 import { getFilesGateway } from '../files/files-gateway.js';
 import { createBcDb, type BcDb } from './script-documents.js';
@@ -233,7 +234,7 @@ export function createBcGlobal(
   warn: (message: string) => void = () => undefined,
   /** Annulé à l'expiration du script : stoppe les tours IA (et leur débit) encore en cours. */
   signal?: AbortSignal,
-): { t: BcTranslate; locale: string; guildLocale: string; module: BcModule; command: BcCommand; ai: BcAi; math: BcMath; vars: BcVars; lock: BcLock; oneTime: BcOneTime; forum: BcForum; entitlements: BcEntitlements; activity: BcActivity; grid: BcGrid; canvas: BcCanvas; recorder: unknown; backup: BcBackup; ws: BcWs; alert: BcAlert; files: BcFiles; db: BcDb } {
+): { t: BcTranslate; locale: string; guildLocale: string; module: BcModule; command: BcCommand; ai: BcAi; math: BcMath; vars: BcVars; lock: BcLock; oneTime: BcOneTime; forum: BcForum; entitlements: BcEntitlements; activity: BcActivity; grid: BcGrid; canvas: BcCanvas; recorder: unknown; backup: BcBackup; ws: BcWs; alert: BcAlert; presence: BcPresence; discord: BcDiscord; files: BcFiles; db: BcDb } {
   let lastError = '';
   const botId = (): string => text(context.client?.user?.id ?? context.client?.application?.id);
 
@@ -461,6 +462,8 @@ export function createBcGlobal(
       userId: () => text(triggerUserId(context)),
       getClient: () => context.client,
     }),
+    presence: createBcPresence(() => context.client),
+    discord: createBcDiscord(() => context.client),
     files: createBcFiles(getFilesGateway, botId),
     db: createBcDb({
       gateway: getDocumentsGateway,

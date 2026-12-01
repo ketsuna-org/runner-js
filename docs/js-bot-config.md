@@ -577,6 +577,11 @@ Même comportement que les fonctions BDFD du même nom.
 | `await bc.entitlements.startsAt(skuId, cible?)` / `bc.entitlements.type(skuId, cible?)` | `$entitlementStartsAt` / `$entitlementType` (type Discord : 8 abonnement de l'application, 4 achat de test) |
 | `await bc.entitlements.list({ userId?, guildId?, skuId?, includeEnded? })` | liste des droits (`id`, `skuId`, `userId`, `guildId`, `type`, `startsAt`, `endsAt`, `deleted`, `consumed`, `active`) |
 | `await bc.entitlements.skus()` / `bc.entitlements.skuName(skuId)` | `$skuIDs` / `$skuName` |
+| `await bc.entitlements.hasAny(skuIds, cible?)` / `bc.entitlements.hasAll(skuIds, cible?)` | `$hasAnyEntitlement` / `$hasAllEntitlements` : au moins un / tous ces SKU actifs |
+| `await bc.entitlements.consume(skuOuDroitId, cible?)` | `$consumeEntitlement` : marque comme consommé le premier droit actif non consommé (achat unique) ; `false` sinon |
+| `bc.presence.set({ status, type?, text?, url? })` | `$setBotStatus` : change le statut du bot en cours d'exécution (`online`/`idle`/`dnd`/`invisible`, type `playing`/`streaming`/`listening`/`watching`/`competing`/`custom`) ; remplace la rotation configurée jusqu'au redémarrage ou à la prochaine synchronisation ; un changement toutes les 15 s au plus |
+| `await bc.discord.searchMessages(guildId, texte, { limit?, channelId?, authorId? })` | `$searchMessages` : `{ total, messages: [{ id, channelId, authorId, content, url }] }` (25 résultats au plus) |
+| `await bc.discord.setVoiceStatus(channelId, statut?)` | `$setVoiceStatus` : statut sous le nom d'un salon vocal ; sans statut, l'efface (500 caractères au plus) |
 
 Événements `entitlementCreate`, `entitlementUpdate`, `entitlementDelete` (monétisation Discord) : le droit arrive dans `webhook.payload` (mêmes champs que `list`), `webhook.path` porte le nom de l'événement. En BDFD, les variables sont `entitlement.id`, `.skuId`, `.userId`, `.guildId`, `.type`, `.startsAt`, `.endsAt`, `.deleted`, `.consumed`, `.active`. Les achats se font chez Discord : le SKU se crée au portail développeur.
 

@@ -137,3 +137,51 @@ export function applyPresence(client: Client, config: JsBotConfig, evaluate?: Pr
     refresh.unref?.();
   }
 }
+
+const MIN_RUNTIME_CHANGE_MS = 15_000;
+const lastRuntimeChange = new WeakMap<Client, number>();
+
+export interface RuntimePresence {
+  status: string;
+  /** `playing`, `streaming`, `listening`, `watching`, `competing` or `custom` (default). */
+  type?: string;
+  text?: string;
+  url?: string;
+}
+
+/**
+ * `$setBotStatus` / `bc.presence.set`: changes the presence while the bot runs. It replaces the configured rotation
+ * until the bot restarts or its configuration is synced again (`applyPresence` runs again then). One change every
+ * 15 seconds at most.
+ */
+export function setRuntimePresence(client: Client, presence: RuntimePresence, now: number = Date.now()): void {
+  const status = String(presence.status ?? '').trim().toLowerCase();
+  if (!['online', 'idle', 'dnd', 'invisible'].includes(status)) {
+    throw new Error('The status is online, idle, dnd or invisible.');
+  }
+  const type = String(presence.type ?? '').trim().toLowerCase() || 'custom';
+  if (!(type in ACTIVITY_TYPE_MAP)) {
+    throw new Error('The activity type is playing, streaming, listening, watching, competing or custom.');
+  }
+  const text = String(presence.text ?? '').trim();
+  if (text.length > MAX_ACTIVITY_TEXT) {
+    throw new Error(`The status text holds ${MAX_ACTIVITY_TEXT} characters at most.`);
+  }
+  const url = String(presence.url ?? '').trim();
+  if (!client.user) {
+    throw new Error('The status can only change while the bot is connected.');
+  }
+  const last = lastRuntimeChange.get(client);
+  if (last !== undefined && now - last < MIN_RUNTIME_CHANGE_MS) {
+    throw new Error('The status changes once every 15 seconds at most.');
+  }
+  lastRuntimeChange.set(client, now);
+  stopPresenceRotation(client);
+  const activities =
+    text === ''
+      ? []
+      : type === 'custom'
+        ? [{ name: 'Custom Status', type: ActivityType.Custom, state: text }]
+        : [{ name: text, type: ACTIVITY_TYPE_MAP[type], ...(url ? { url } : {}) }];
+  client.user.setPresence({ status: status as PresenceStatusData, activities });
+}

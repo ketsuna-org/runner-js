@@ -289,6 +289,21 @@ describe('bc.entitlements', () => {
     expect(await e.skuName('900')).toBe('Premium');
     expect(await e.skuName('999')).toBe('');
   });
+  test('hasAny, hasAll and consume mirror $hasAnyEntitlement, $hasAllEntitlements and $consumeEntitlement', async () => {
+    expect(await e.hasAny(['901', '900'])).toBe(true);
+    expect(await e.hasAny(['901', '902'])).toBe(false);
+    expect(await e.hasAll(['900'])).toBe(true);
+    expect(await e.hasAll(['900', '901'])).toBe(false);
+    expect(await e.hasAll([])).toBe(false);
+    const consumed: string[] = [];
+    (client.application.entitlements as Record<string, unknown>).consume = async (id: string) => {
+      consumed.push(id);
+    };
+    expect(await e.consume('900')).toBe(true);
+    expect(await e.consume('901')).toBe(false);
+    expect(consumed).toEqual(['1']);
+    await expect(e.consume('abc')).rejects.toThrow('Invalid SKU ID.');
+  });
   test('toBcEntitlement marks ended and deleted rights inactive', () => {
     expect(toBcEntitlement(rows[1] as never).active).toBe(false);
     expect(toBcEntitlement(rows[2] as never).active).toBe(false);
