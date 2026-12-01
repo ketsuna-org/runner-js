@@ -693,6 +693,15 @@ export interface BcEntitlements {
   startsAt(skuId: string, target?: BcEntitlementTarget): Promise<number | null>;
   /** `$entitlementType` : type Discord du droit actif (8 abonnement de l'application, 4 achat de test…) ; `null` sans droit actif. */
   type(skuId: string, target?: BcEntitlementTarget): Promise<number | null>;
+  /** `$hasAnyEntitlement` : au moins un de ces SKU est actif pour la cible. */
+  hasAny(skuIds: string[], target?: BcEntitlementTarget): Promise<boolean>;
+  /** `$hasAllEntitlements` : tous ces SKU sont actifs pour la cible. */
+  hasAll(skuIds: string[], target?: BcEntitlementTarget): Promise<boolean>;
+  /**
+   * `$consumeEntitlement` / `$entitlementConsume` : marque comme consommé le premier droit actif non consommé de ce SKU
+   * (ou le droit portant cet ID). Seuls les achats uniques se consomment ; `false` sinon.
+   */
+  consume(skuOrEntitlementId: string, target?: BcEntitlementTarget): Promise<boolean>;
   /** `$skuIDs` / `$skuName` : produits de l'application. */
   skus(): Promise<BcSku[]>;
   skuName(skuId: string): Promise<string>;
@@ -714,6 +723,7 @@ interface EntitlementClientLike {
   application?: {
     entitlements: {
       fetch(options: Record<string, unknown>): Promise<Iterable<[string, EntitlementLike]> | Map<string, EntitlementLike>>;
+      consume?(entitlementId: string): Promise<void>;
     };
     fetchSKUs(): Promise<Iterable<[string, { id: string; name: string; slug: string; type: number }]>>;
   } | null;
@@ -851,6 +861,27 @@ export function createBcEntitlements(getClient: () => unknown, defaultUserId: ()
       const sku = snowflakeOf(skuId, 'SKU');
       const rights = await active(target, sku);
       return rights.length === 0 ? null : rights[0].type;
+    },
+    async hasAny(skuIds, target) {
+      const wanted = skuIds.map((s) => snowflakeOf(s, 'SKU'));
+      const owned = new Set((await active(target)).map((e) => e.skuId));
+      return wanted.some((s) => owned.has(s));
+    },
+    async hasAll(skuIds, target) {
+      const wanted = skuIds.map((s) => snowflakeOf(s, 'SKU'));
+      const owned = new Set((await active(target)).map((e) => e.skuId));
+      return wanted.length > 0 && wanted.every((s) => owned.has(s));
+    },
+    async consume(skuOrEntitlementId, target) {
+      const wanted = snowflakeOf(skuOrEntitlementId, 'SKU');
+      const hit = (await active(target)).find((e) => !e.consumed && (e.skuId === wanted || e.id === wanted));
+      if (!hit) return false;
+      try {
+        await application().entitlements.consume!(hit.id);
+        return true;
+      } catch {
+        return false;
+      }
     },
     async skus() {
       const list = await application().fetchSKUs();

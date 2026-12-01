@@ -191,6 +191,27 @@ describe('plusieurs préfixes', () => {
   });
 });
 
+describe('changement de préfixe à chaud', () => {
+  it('après updateConfig, seul le nouveau préfixe sert (sans redémarrage)', async () => {
+    const t = routeHarness({ prefix: '!', commands: routeCommands() });
+    await t.send('!t_ping');
+    t.registry.updateConfig(parseJsBotConfig({ prefix: '?', commands: routeCommands() }));
+    await t.send('!t_ping');
+    await t.send('?t_ping');
+    expect(t.scripts()).toEqual(['ping', 'ping']);
+  });
+
+  it('la variable de préfixe d un serveur est relue après updateConfig', async () => {
+    const cfg = { prefix: '!', prefixVariable: 'prefix', commands: routeCommands() };
+    const t = routeHarness(cfg, { scoped: { 'guild:g1:prefix': '?' } });
+    await t.send('?t_ping');
+    t.registry.updateConfig(parseJsBotConfig({ ...cfg, prefixVariable: '' }));
+    await t.send('?t_ping');
+    await t.send('!t_ping');
+    expect(t.scripts()).toEqual(['ping', 'ping']);
+  });
+});
+
 describe('gardes communes aux routes de message', () => {
   const config = () => ({
     prefix: '!',
