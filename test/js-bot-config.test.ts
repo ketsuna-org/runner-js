@@ -229,6 +229,7 @@ describe('JsBotConfig : nouveaux champs conservés par zod', () => {
       intents: { GuildMessages: true },
       prefix: '!',
       autoRestart: true,
+      autoSharding: false,
       presence: { status: 'online', activities: [] },
       databaseConfig: { type: 'none' },
       commands: [

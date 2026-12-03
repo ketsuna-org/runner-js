@@ -258,7 +258,11 @@ export class JsDiscordRunner {
     this.client.on(Events.ShardDisconnect, (event, shardId) => {
       const code = event.code;
       const detail = formatGatewayCloseMessage(code, event.reason);
-      const fullDetail = `Shard ${shardId}: ${detail}`;
+      let fullDetail = `Shard ${shardId}: ${detail}`;
+      if (code === 4011 && this.config.autoSharding !== true) {
+        fullDetail +=
+          ' — this bot is in too many servers for a single shard (2,500 max). Sharding is included in paid plans: enable "automatic sharding" on a paid plan.';
+      }
       this.lastError = fullDetail;
 
       if (isDiscordGatewayDisallowedIntentsClose(code, event.reason)) {
@@ -321,6 +325,13 @@ export class JsDiscordRunner {
         undefined,
         (info) => this.restStats.recordInvalidResponse(info),
         () => this.restStats.assertCallsAllowed(),
+        this.config.autoSharding === true,
+        this.config.shardIds
+          ? {
+              shardIds: this.config.shardIds,
+              totalShards: this.config.totalShards ?? Math.max(...this.config.shardIds) + 1,
+            }
+          : undefined,
       ),
     );
     // Visible dans les journaux du bot (donc dans l'app) : pourquoi ses appels Discord sont coupés.

@@ -1,3 +1,7 @@
+import { getDocumentsGateway } from '../documents/documents-gateway.js';
+import { LocalDocumentsGateway } from '../documents/local-documents.js';
+import { PostgresVariableStore } from '../runtime/postgres-variable-store.js';
+import { RoutingVariableStore } from '../runtime/routing-variable-store.js';
 import os from 'node:os';
 
 import { entitlementFromDiscordRest } from '../scripts/script-bc-extras.js';
@@ -254,6 +258,7 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
         heapUsedBytes: number | null;
         guildCount: number | null;
         pid: number | null;
+        cpuPercent: number | null;
         lastError: string | null;
       }
     > = {};
@@ -265,6 +270,10 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
         heapUsedBytes: state.heapUsedBytes,
         guildCount: state.guildCount,
         pid: state.pid,
+        cpuPercent:
+          state.state === 'running' || state.state === 'starting'
+            ? readProcessCpuPercent(`bot:${state.botId}`)
+            : null,
         lastError: state.lastError,
       };
     }
@@ -521,6 +530,44 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
     const stopped = await deps.runtime.drainAllBots();
     deps.logStore.append('info', `Drained ${stopped} bot(s)`);
     return c.json({ stopped });
+  });
+
+  app.post('/shared-database/probe', async (c) => {
+    let url = '';
+    try {
+      url = String(((await c.req.json()) as { url?: string })?.url ?? '').trim();
+    } catch {
+      url = '';
+    }
+    if (!url) {
+      throw badRequest('Missing url.');
+    }
+    const started = Date.now();
+    try {
+      const version = await PostgresVariableStore.probe(url);
+      return c.json({ ok: true, version: version.split(' ')[0], ms: Date.now() - started });
+    } catch (error) {
+      // Pas de détail du serveur (adresse, identifiants) dans la réponse.
+      return c.json({ ok: false, error: error instanceof Error ? error.name : 'Error' });
+    }
+  });
+
+  app.post('/bots/:id/shared-database/copy', async (c) => {
+    const botId = c.req.param('id');
+    let url = '';
+    try {
+      url = String(((await c.req.json()) as { url?: string })?.url ?? '').trim();
+    } catch {
+      url = '';
+    }
+    if (!url) {
+      throw badRequest('Missing url.');
+    }
+    const store = deps.runtime.variableStore;
+    const variables = store instanceof RoutingVariableStore ? await store.copyBaseToShared(botId, url) : 0;
+    const gateway = getDocumentsGateway();
+    const documents = gateway instanceof LocalDocumentsGateway ? await gateway.copyToSharedDatabase(botId, url) : 0;
+    return c.json({ ok: true, variables, documents });
   });
 
   app.get('/bots/:id/variables/global', async (c) => {
@@ -810,7 +857,7 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
       throw notFound(`Bot "${botId}" not found.`);
     }
 
-    const webhook = (entry.config.inboundWebhooks ?? []).find(
+    const webhook = (entry.config.primaryInstance === false ? [] : entry.config.inboundWebhooks ?? []).find(
       (candidate) =>
         candidate.path.trim().toLowerCase() === pathKey.trim().toLowerCase() &&
         candidate.enabled !== false,
@@ -927,6 +974,7 @@ function buildMetricsPayload(runtime: RuntimeController) {
     mainRssBytes: memory.rss,
     totalWorkerRssBytes,
     cpuPercent: readCpuPercent(),
+    processCpuPercent: readProcessCpuPercent('metrics'),
     bots: runtime.listRuntimeStates(),
   };
 }
@@ -941,7 +989,10 @@ function buildBotMetricsPayload(runtime: RuntimeController, botId: string) {
     running: runtime.isRunning,
     runningCount: runtime.runningCount,
     rssBytes: botRunning ? (botState.baselineRssBytes ?? memory.rss) : null,
-    cpuPercent: botRunning ? readCpuPercent() : null,
+    // CPU du processus runner-js lui-même (sur desktop : un processus par bot,
+    // donc c'est le CPU du bot), pas celui de la machine entière.
+    cpuPercent: botRunning ? readProcessCpuPercent(`bot:${botId}`) : null,
+    processCpuPercent: botRunning ? readProcessCpuPercent(`bot:${botId}`) : null,
     bots: [botState],
   };
 }
@@ -951,6 +1002,41 @@ function buildBotStatePayload(runtime: RuntimeController, botId: string) {
 }
 
 let lastCpu = { idle: 0, total: 0 };
+
+// Une fenêtre de mesure par appelant : deux lecteurs qui interrogent en même
+// temps ne se volent pas leurs deltas.
+const processCpuMarks = new Map<
+  string,
+  { usage: NodeJS.CpuUsage; at: number; last: number | null }
+>();
+
+/**
+ * CPU de CE processus en % de la machine (100 = tous les cœurs, comme le runner Dart), mesuré depuis
+ * l'appel précédent de la même clé. null à la première lecture ou si la
+ * fenêtre est trop courte (< 250 ms) pour être fiable.
+ */
+export function readProcessCpuPercent(key: string): number | null {
+  const now = Date.now();
+  const usage = process.cpuUsage();
+  const mark = processCpuMarks.get(key);
+  if (!mark) {
+    processCpuMarks.set(key, { usage, at: now, last: null });
+    return null;
+  }
+  const elapsedMs = now - mark.at;
+  if (elapsedMs < 250) {
+    return mark.last;
+  }
+  const usedMicros =
+    usage.user - mark.usage.user + (usage.system - mark.usage.system);
+  // En % de la MACHINE (comme la mesure du runner Dart) : 100 = tous les cœurs.
+  const cores = Math.max(1, os.cpus().length);
+  const pct = Number(
+    Math.min(100, (usedMicros / 1000 / elapsedMs / cores) * 100).toFixed(2),
+  );
+  processCpuMarks.set(key, { usage, at: now, last: pct });
+  return pct;
+}
 
 function readCpuPercent(): number | null {
   const cpus = os.cpus();
