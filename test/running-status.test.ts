@@ -57,6 +57,7 @@ describe('running-status endpoint', () => {
           heapUsedBytes: 4_000_000,
           guildCount: 2,
           pid: null,
+          cpuPercent: null,
           lastError: null,
         },
         'stopped-bot': {
@@ -66,6 +67,7 @@ describe('running-status endpoint', () => {
           heapUsedBytes: null,
           guildCount: null,
           pid: null,
+          cpuPercent: null,
           lastError: 'fatal',
         },
       },
@@ -112,6 +114,7 @@ describe('running-status endpoint', () => {
           heapUsedBytes: 2_000_000,
           guildCount: 0,
           pid: null,
+          cpuPercent: null,
           lastError: 'Disallowed intents (4014)',
         },
       },

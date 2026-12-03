@@ -229,14 +229,15 @@ export class HandlerRegistry {
     }
 
     for (const webhook of this.config.inboundWebhooks ?? []) {
-      if (webhook.enabled === false) {
+      if (webhook.enabled === false || this.config.primaryInstance === false) {
         continue;
       }
       this.webhookMap.set(webhook.path.trim().toLowerCase(), webhook);
     }
 
     // Réconciliation, pas recréation : une tâche inchangée garde son timer (un rechargement ne remet rien à zéro).
-    this.scheduler.reconcile(this.config.scheduled);
+    // Instance secondaire d'un bot réparti : les tâches planifiées ne tournent que sur le shard 0.
+    this.scheduler.reconcile(this.config.primaryInstance === false ? [] : this.config.scheduled);
     const onClientReady = () => this.scheduler.markReady();
     this.client.once(Events.ClientReady, onClientReady);
     this.disposers.push(() => this.client.off(Events.ClientReady, onClientReady));

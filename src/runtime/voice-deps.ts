@@ -72,8 +72,10 @@ function resolveInstalledVersion(name: string): string | undefined {
  */
 async function isDaveyLoadable(): Promise<boolean> {
   try {
-    await import(DAVEY_PACKAGE);
-    return true;
+    // Spécificateur littéral : le bundler du binaire compilé le voit (voir
+    // scripts/compile.ts) ; une chaîne calculée ne serait pas embarquée.
+    const mod = (await import('@snazzah/davey')) as { default?: unknown };
+    return mod !== undefined && mod !== null;
   } catch {
     return false;
   }

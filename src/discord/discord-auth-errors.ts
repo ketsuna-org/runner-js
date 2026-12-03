@@ -287,6 +287,10 @@ export function isDiscordTokenUnauthorized(error: unknown): boolean {
   if (isDiscordIpBlockText(message)) {
     return false;
   }
+  // 4011 « sharding required » : le jeton est bon, le bot est trop grand pour un seul shard.
+  if (/\b4011\b/.test(message)) {
+    return false;
+  }
   const normalized = message.toLowerCase();
 
   if (normalized.includes('discord_token_invalid')) {
