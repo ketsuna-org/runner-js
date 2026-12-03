@@ -254,6 +254,7 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
         heapUsedBytes: number | null;
         guildCount: number | null;
         pid: number | null;
+        cpuPercent: number | null;
         lastError: string | null;
       }
     > = {};
@@ -265,6 +266,10 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
         heapUsedBytes: state.heapUsedBytes,
         guildCount: state.guildCount,
         pid: state.pid,
+        cpuPercent:
+          state.state === 'running' || state.state === 'starting'
+            ? readProcessCpuPercent(`bot:${state.botId}`)
+            : null,
         lastError: state.lastError,
       };
     }
@@ -927,6 +932,7 @@ function buildMetricsPayload(runtime: RuntimeController) {
     mainRssBytes: memory.rss,
     totalWorkerRssBytes,
     cpuPercent: readCpuPercent(),
+    processCpuPercent: readProcessCpuPercent('metrics'),
     bots: runtime.listRuntimeStates(),
   };
 }
@@ -941,7 +947,10 @@ function buildBotMetricsPayload(runtime: RuntimeController, botId: string) {
     running: runtime.isRunning,
     runningCount: runtime.runningCount,
     rssBytes: botRunning ? (botState.baselineRssBytes ?? memory.rss) : null,
-    cpuPercent: botRunning ? readCpuPercent() : null,
+    // CPU du processus runner-js lui-même (sur desktop : un processus par bot,
+    // donc c'est le CPU du bot), pas celui de la machine entière.
+    cpuPercent: botRunning ? readProcessCpuPercent(`bot:${botId}`) : null,
+    processCpuPercent: botRunning ? readProcessCpuPercent(`bot:${botId}`) : null,
     bots: [botState],
   };
 }
@@ -951,6 +960,37 @@ function buildBotStatePayload(runtime: RuntimeController, botId: string) {
 }
 
 let lastCpu = { idle: 0, total: 0 };
+
+// Une fenêtre de mesure par appelant : deux lecteurs qui interrogent en même
+// temps ne se volent pas leurs deltas.
+const processCpuMarks = new Map<
+  string,
+  { usage: NodeJS.CpuUsage; at: number; last: number | null }
+>();
+
+/**
+ * CPU de CE processus en % d'un cœur (100 = un cœur plein), mesuré depuis
+ * l'appel précédent de la même clé. null à la première lecture ou si la
+ * fenêtre est trop courte (< 250 ms) pour être fiable.
+ */
+export function readProcessCpuPercent(key: string): number | null {
+  const now = Date.now();
+  const usage = process.cpuUsage();
+  const mark = processCpuMarks.get(key);
+  if (!mark) {
+    processCpuMarks.set(key, { usage, at: now, last: null });
+    return null;
+  }
+  const elapsedMs = now - mark.at;
+  if (elapsedMs < 250) {
+    return mark.last;
+  }
+  const usedMicros =
+    usage.user - mark.usage.user + (usage.system - mark.usage.system);
+  const pct = Number(((usedMicros / 1000 / elapsedMs) * 100).toFixed(2));
+  processCpuMarks.set(key, { usage, at: now, last: pct });
+  return pct;
+}
 
 function readCpuPercent(): number | null {
   const cpus = os.cpus();
