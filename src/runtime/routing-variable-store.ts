@@ -24,6 +24,31 @@ export class RoutingVariableStore implements VariableDatabase {
     }
   }
 
+  /** Copie les variables du stockage habituel de ce runner vers la base partagée `url`. Rend le nombre copié. */
+  async copyBaseToShared(botId: string, url: string): Promise<number> {
+    const target = new PostgresVariableStore(url);
+    let count = 0;
+    try {
+      const globals = await this.base.getGlobalVariables(botId);
+      for (const [key, value] of Object.entries(globals)) {
+        await target.setGlobalVariable(botId, key, value);
+        count++;
+      }
+      for (const scope of ['guild', 'user', 'channel', 'guildMember', 'message', 'role']) {
+        for (const contextId of await this.base.listContextIds(botId, scope, '')) {
+          const values = (await this.base.getScopedVariables?.(botId, scope, contextId)) ?? {};
+          for (const [key, value] of Object.entries(values)) {
+            await target.setScopedVariable(botId, scope, contextId, key, value);
+            count++;
+          }
+        }
+      }
+    } finally {
+      await target.dispose().catch(() => {});
+    }
+    return count;
+  }
+
   private target(botId: string): VariableDatabase {
     return this.shared.get(botId)?.store ?? this.base;
   }

@@ -10,7 +10,7 @@
  * (seuls les documents touchés). Pas de quota : c'est le disque de la personne.
  */
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import pg from 'pg';
@@ -800,6 +800,10 @@ class SharedBotDocuments {
     this.#docs = new BotDocuments(null, limits, now);
   }
 
+  ensureTables(): Promise<void> {
+    return this.#init();
+  }
+
   #init(): Promise<void> {
     this.#ready ??= (async () => {
       await this.#pool.query(`CREATE TABLE IF NOT EXISTS bc_documents (
@@ -967,6 +971,45 @@ export class LocalDocumentsGateway implements DocumentsGateway {
       void entry.docs.close();
     }
     this.#shared.clear();
+  }
+
+  /** Copie la base `$db*` SQLite de ce bot vers la base partagée `url`. Rend le nombre de documents copiés. */
+  async copyToSharedDatabase(botId: string, url: string): Promise<number> {
+    const id = botId.trim();
+    if (id === '' || /[/\\:*?"<>|]/.test(id) || id === '.' || id === '..') return 0;
+    const file = join(this.#dir, `${id}.sqlite`);
+    if (!existsSync(file)) return 0;
+    const db = new Database(file, { readonly: true });
+    const pool = new pg.Pool({ connectionString: url, max: 1 });
+    try {
+      const docs = db.query('SELECT space_kind, space_id, collection, id, doc FROM documents').all() as Array<Record<string, string>>;
+      const configs = db.query('SELECT space_kind, name, config FROM collections').all() as Array<Record<string, string>>;
+      const shared = new SharedBotDocuments(url, id, this.#limits, this.#now);
+      await shared.ensureTables();
+      await shared.close();
+      for (const d of docs) {
+        await pool.query(
+          `INSERT INTO bc_documents (bot_id, space_kind, space_id, collection, id, doc) VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (bot_id, space_kind, space_id, collection, id) DO UPDATE SET doc = EXCLUDED.doc`,
+          [id, d.space_kind, d.space_id, d.collection, d.id, d.doc],
+        );
+      }
+      for (const c of configs) {
+        await pool.query(
+          `INSERT INTO bc_collections (bot_id, space_kind, name, config) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (bot_id, space_kind, name) DO UPDATE SET config = EXCLUDED.config`,
+          [id, c.space_kind, c.name, c.config],
+        );
+      }
+      await pool.query(
+        `INSERT INTO bc_doc_meta (bot_id, rev) VALUES ($1, 1) ON CONFLICT (bot_id) DO UPDATE SET rev = bc_doc_meta.rev + 1`,
+        [id],
+      );
+      return docs.length;
+    } finally {
+      db.close();
+      await pool.end().catch(() => {});
+    }
   }
 
   #sharedFor(botId: string): SharedBotDocuments | null {

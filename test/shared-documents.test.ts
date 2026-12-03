@@ -26,3 +26,19 @@ maybe('$db* partagé entre deux runners', () => {
     b.close();
   });
 });
+
+maybe('copie locale → base partagée', () => {
+  test('variables et documents arrivent dans PostgreSQL', async () => {
+    const botId = `bot-copy-${Date.now()}`;
+    const dir = mkdtempSync(join(tmpdir(), 'dbc-'));
+    const local = new LocalDocumentsGateway({ dir });
+    const bot = { kind: 'bot', id: '' } as const;
+    await local.apply(botId, bot, [{ op: 'set', collection: 'xp', id: 'u1', value: { n: 5 } }]);
+    expect(await local.copyToSharedDatabase(botId, url!)).toBe(1);
+    const shared = new LocalDocumentsGateway({ dir: mkdtempSync(join(tmpdir(), 'dbd-')) });
+    await shared.setBotSharedDatabase(botId, url);
+    expect((await shared.get(botId, bot, 'xp', 'u1'))?.data).toEqual({ n: 5 });
+    local.close();
+    shared.close();
+  });
+});

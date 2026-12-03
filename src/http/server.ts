@@ -1,3 +1,7 @@
+import { getDocumentsGateway } from '../documents/documents-gateway.js';
+import { LocalDocumentsGateway } from '../documents/local-documents.js';
+import { PostgresVariableStore } from '../runtime/postgres-variable-store.js';
+import { RoutingVariableStore } from '../runtime/routing-variable-store.js';
 import os from 'node:os';
 
 import { entitlementFromDiscordRest } from '../scripts/script-bc-extras.js';
@@ -526,6 +530,44 @@ export function createHttpServer(deps: HttpServerDeps): Hono {
     const stopped = await deps.runtime.drainAllBots();
     deps.logStore.append('info', `Drained ${stopped} bot(s)`);
     return c.json({ stopped });
+  });
+
+  app.post('/shared-database/probe', async (c) => {
+    let url = '';
+    try {
+      url = String(((await c.req.json()) as { url?: string })?.url ?? '').trim();
+    } catch {
+      url = '';
+    }
+    if (!url) {
+      throw badRequest('Missing url.');
+    }
+    const started = Date.now();
+    try {
+      const version = await PostgresVariableStore.probe(url);
+      return c.json({ ok: true, version: version.split(' ')[0], ms: Date.now() - started });
+    } catch (error) {
+      // Pas de détail du serveur (adresse, identifiants) dans la réponse.
+      return c.json({ ok: false, error: error instanceof Error ? error.name : 'Error' });
+    }
+  });
+
+  app.post('/bots/:id/shared-database/copy', async (c) => {
+    const botId = c.req.param('id');
+    let url = '';
+    try {
+      url = String(((await c.req.json()) as { url?: string })?.url ?? '').trim();
+    } catch {
+      url = '';
+    }
+    if (!url) {
+      throw badRequest('Missing url.');
+    }
+    const store = deps.runtime.variableStore;
+    const variables = store instanceof RoutingVariableStore ? await store.copyBaseToShared(botId, url) : 0;
+    const gateway = getDocumentsGateway();
+    const documents = gateway instanceof LocalDocumentsGateway ? await gateway.copyToSharedDatabase(botId, url) : 0;
+    return c.json({ ok: true, variables, documents });
   });
 
   app.get('/bots/:id/variables/global', async (c) => {
