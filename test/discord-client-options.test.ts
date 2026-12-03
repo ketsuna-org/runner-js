@@ -107,6 +107,17 @@ describe('buildDiscordClientOptions', () => {
   });
 });
 
+describe('sharding', () => {
+  it('opens the shard count Discord recommends by default', () => {
+    expect(buildDiscordClientOptions({ Guilds: true }).shards).toBe('auto');
+  });
+
+  it('stays on a single shard when the host turns sharding off (free plan)', () => {
+    const options = buildDiscordClientOptions({ Guilds: true }, undefined, undefined, undefined, false);
+    expect(options.shards).toBeUndefined();
+  });
+});
+
 describe('REST observability options', () => {
   it('asks discord.js for invalidRequestWarning events before the 10 000 invalid responses limit', () => {
     const options = buildDiscordClientOptions({ Guilds: true });

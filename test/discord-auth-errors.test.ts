@@ -5,6 +5,7 @@ import {
   formatGatewayCloseMessage,
   isDiscordGatewayDisallowedIntentsClose,
   isDiscordGatewayFatalClose,
+  isDiscordGatewayShardingRequiredClose,
   isDiscordTokenUnauthorized,
 } from '../src/discord/discord-auth-errors.js';
 
@@ -61,5 +62,23 @@ describe('isDiscordTokenUnauthorized', () => {
     expect(isDiscordTokenUnauthorized(new Error('SocketException: Connection refused'))).toBe(
       false,
     );
+  });
+});
+
+describe('sharding required (4011)', () => {
+  it('gets an actionable message', () => {
+    expect(isDiscordGatewayShardingRequiredClose(4011, 'Sharding required')).toBe(true);
+    expect(isDiscordGatewayShardingRequiredClose(4014, 'Disallowed Intents')).toBe(false);
+    expect(formatGatewayCloseMessage(4011, null)).toContain('Sharding required (4011)');
+  });
+
+  it('still stops the bot', () => {
+    expect(isDiscordGatewayFatalClose(4011, null)).toBe(true);
+  });
+
+  it('does not mark the token invalid', () => {
+    const detail = `Shard 0: ${formatGatewayCloseMessage(4011, null)}`;
+    expect(isDiscordTokenUnauthorized(new Error(detail))).toBe(false);
+    expect(isDiscordTokenUnauthorized(new Error('Gateway disconnected (code=4004)'))).toBe(true);
   });
 });
