@@ -26,6 +26,7 @@ import {
   removeWorkflowFromConfig,
 } from './workflow-projection.js';
 import type { VariableDatabase } from './variable-database.js';
+import { RoutingVariableStore } from './routing-variable-store.js';
 import { resolveVariableStore } from './resolve-variable-store.js';
 import type { VariableStoreEnv } from './resolve-variable-store.js';
 
@@ -69,7 +70,7 @@ export class RuntimeController {
     logStore: LogStore,
     env: VariableStoreEnv & Pick<RunnerEnv, 'poolMaxBots'>,
   ): Promise<RuntimeController> {
-    const variableStore = await resolveVariableStore(dataDir, env);
+    const variableStore = new RoutingVariableStore(await resolveVariableStore(dataDir, env));
     return new RuntimeController(dataDir, logStore, variableStore, env.poolMaxBots);
   }
 

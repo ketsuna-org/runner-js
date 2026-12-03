@@ -1,3 +1,4 @@
+import { RoutingVariableStore } from './routing-variable-store.js';
 import type { CommandHandler, JsBotConfig } from '../config/js-bot-config.js';
 import type { EntitlementLike } from '../scripts/script-bc-extras.js';
 import type {
@@ -276,6 +277,9 @@ export class BotSupervisor {
     }
 
     this.cancelPendingRestart(botId);
+    if (this.options.variableStore instanceof RoutingVariableStore) {
+      await this.options.variableStore.setBotSharedDatabase(botId, entry.config.sharedDatabaseUrl);
+    }
     void this.options.variableStore.warmUp?.(botId).catch(() => {});
 
     const name = botName || entry.name;

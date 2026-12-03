@@ -259,6 +259,8 @@ export const jsBotConfigSchema = z.object({
   /** Bot réparti sur plusieurs runners : ce runner n'ouvre que ces shards, parmi `totalShards`. */
   shardIds: z.array(z.number().int().min(0)).min(1).optional(),
   totalShards: z.number().int().min(1).optional(),
+  /** Base PostgreSQL partagée (secret : contient le mot de passe, ne jamais la journaliser). */
+  sharedDatabaseUrl: z.string().optional(),
   /** Faux sur une instance secondaire : ni tâches planifiées, ni webhooks entrants (ils vivent sur le shard 0). */
   primaryInstance: z.boolean().optional(),
   presence: presenceSchema,
