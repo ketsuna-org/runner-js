@@ -63,3 +63,11 @@ describe('isDiscordTokenUnauthorized', () => {
     );
   });
 });
+
+describe('4011 (sharding required)', () => {
+  it("n'invalide pas le jeton, mais reste une fermeture fatale", () => {
+    const message = 'Shard 0: Gateway disconnected (code=4011)';
+    expect(isDiscordTokenUnauthorized(new Error(message))).toBe(false);
+    expect(isDiscordGatewayFatalClose(4011, null)).toBe(true);
+  });
+});
