@@ -1,3 +1,5 @@
+import { getDocumentsGateway } from '../documents/documents-gateway.js';
+import { LocalDocumentsGateway } from '../documents/local-documents.js';
 import { RoutingVariableStore } from './routing-variable-store.js';
 import type { CommandHandler, JsBotConfig } from '../config/js-bot-config.js';
 import type { EntitlementLike } from '../scripts/script-bc-extras.js';
@@ -279,6 +281,10 @@ export class BotSupervisor {
     this.cancelPendingRestart(botId);
     if (this.options.variableStore instanceof RoutingVariableStore) {
       await this.options.variableStore.setBotSharedDatabase(botId, entry.config.sharedDatabaseUrl);
+    }
+    const documents = getDocumentsGateway();
+    if (documents instanceof LocalDocumentsGateway) {
+      await documents.setBotSharedDatabase(botId, entry.config.sharedDatabaseUrl);
     }
     void this.options.variableStore.warmUp?.(botId).catch(() => {});
 

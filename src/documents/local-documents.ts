@@ -13,6 +13,8 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import pg from 'pg';
+
 import {
   DocumentsGatewayError,
   type DocSpace,
@@ -319,16 +321,30 @@ function decodeCursor(s: string): { value: unknown; id: string } {
   fail('invalid', 'invalid cursor');
 }
 
+interface PendingWrite {
+  kind: string;
+  spaceId: string;
+  collection: string;
+  id: string;
+  doc: string | null;
+}
+
 /** La base d'UN bot : en mémoire, écrite dans `<dir>/<bot>.sqlite`. */
 class BotDocuments {
   readonly #spaces = new Map<string, SpaceData>();
-  readonly #db: Database;
+  readonly #db: Database | null;
+  /** Sans SQLite (base partagée) : les écritures sont gardées ici pour que l'appelant les envoie à PostgreSQL. */
+  #pending: PendingWrite[] = [];
 
   constructor(
-    path: string,
+    path: string | null,
     readonly limits: { maxDocBytes: number; maxTxnOps: number; maxPage: number },
     readonly now: () => Date,
   ) {
+    if (path === null) {
+      this.#db = null;
+      return;
+    }
     this.#db = new Database(path, { create: true });
     this.#db.run('PRAGMA journal_mode = WAL');
     this.#db.run(`CREATE TABLE IF NOT EXISTS documents (
@@ -340,6 +356,12 @@ class BotDocuments {
     const rows = this.#db
       .query('SELECT space_kind, space_id, collection, doc FROM documents')
       .all() as Array<{ space_kind: string; space_id: string; collection: string; doc: string }>;
+    this.loadRows(rows);
+  }
+
+  /** Remplace tout le contenu en mémoire par ces lignes (relecture de la base partagée). */
+  loadRows(rows: Array<{ space_kind: string; space_id: string; collection: string; doc: string }>): void {
+    this.#spaces.clear();
     for (const r of rows) {
       const j = JSON.parse(r.doc) as Json;
       const doc: Doc = {
@@ -354,8 +376,14 @@ class BotDocuments {
     }
   }
 
+  takePending(): PendingWrite[] {
+    const out = this.#pending;
+    this.#pending = [];
+    return out;
+  }
+
   close(): void {
-    this.#db.close();
+    this.#db?.close();
   }
 
   #space(space: DocSpace): SpaceData {
@@ -464,7 +492,9 @@ class BotDocuments {
     for (const key of keys) {
       const [c, id] = key.split('\u0000') as [string, string];
       const doc = spaceData.get(c)?.get(id);
-      if (doc) {
+      if (this.#db === null) {
+        this.#pending.push({ kind: space.kind, spaceId: space.id, collection: c, id, doc: doc ? JSON.stringify(docJson(c, doc)) : null });
+      } else if (doc) {
         this.#db.run('INSERT OR REPLACE INTO documents (space_kind, space_id, collection, id, doc) VALUES (?, ?, ?, ?, ?)', [
           space.kind,
           space.id,
@@ -747,12 +777,162 @@ class BotDocuments {
   }
 }
 
+/**
+ * La base `$db*` d'UN bot réparti sur plusieurs runners : les documents vivent dans PostgreSQL (tables `bc_documents`,
+ * `bc_doc_meta`, mêmes que la version Dart). Chaque écriture prend un verrou consultatif de session, relit tout si un
+ * autre runner a écrit entre-temps (compteur `rev`), applique l'opération en mémoire, l'envoie à PostgreSQL puis
+ * incrémente `rev`. Les lectures relisent aussi quand `rev` a changé.
+ */
+class SharedBotDocuments {
+  readonly #pool: pg.Pool;
+  readonly #docs: BotDocuments;
+  #rev = -1;
+  #ready: Promise<void> | null = null;
+  #chain: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly url: string,
+    private readonly botId: string,
+    limits: { maxDocBytes: number; maxTxnOps: number; maxPage: number },
+    now: () => Date,
+  ) {
+    this.#pool = new pg.Pool({ connectionString: url, max: 4 });
+    this.#docs = new BotDocuments(null, limits, now);
+  }
+
+  #init(): Promise<void> {
+    this.#ready ??= (async () => {
+      await this.#pool.query(`CREATE TABLE IF NOT EXISTS bc_documents (
+        bot_id TEXT NOT NULL, space_kind TEXT NOT NULL, space_id TEXT NOT NULL, collection TEXT NOT NULL,
+        id TEXT NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (bot_id, space_kind, space_id, collection, id))`);
+      await this.#pool.query(`CREATE TABLE IF NOT EXISTS bc_collections (
+        bot_id TEXT NOT NULL, space_kind TEXT NOT NULL, name TEXT NOT NULL, config TEXT NOT NULL,
+        PRIMARY KEY (bot_id, space_kind, name))`);
+      await this.#pool.query('CREATE TABLE IF NOT EXISTS bc_doc_meta (bot_id TEXT PRIMARY KEY, rev BIGINT NOT NULL DEFAULT 0)');
+      await this.#pool.query('CREATE TABLE IF NOT EXISTS bc_trash (trash_id BIGSERIAL PRIMARY KEY, bot_id TEXT NOT NULL, entry TEXT NOT NULL)');
+    })().catch((error) => {
+      this.#ready = null;
+      throw error;
+    });
+    return this.#ready;
+  }
+
+  /** Une opération à la fois dans ce processus, puis (pour les écritures) sous le verrou de la base. */
+  #serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.#chain.then(task, task);
+    this.#chain = run.catch(() => {});
+    return run;
+  }
+
+  async #sync(client: pg.PoolClient | pg.Pool): Promise<void> {
+    const meta = await client.query('SELECT rev FROM bc_doc_meta WHERE bot_id = $1', [this.botId]);
+    const rev = Number(meta.rows[0]?.rev ?? 0);
+    if (rev === this.#rev) return;
+    const rows = await client.query('SELECT space_kind, space_id, collection, doc FROM bc_documents WHERE bot_id = $1', [this.botId]);
+    this.#docs.loadRows(rows.rows);
+    this.#rev = rev;
+  }
+
+  #read<T>(fn: (docs: BotDocuments) => T): Promise<T> {
+    return this.#serial(async () => {
+      await this.#init();
+      await this.#sync(this.#pool);
+      return fn(this.#docs);
+    });
+  }
+
+  get(space: DocSpace, collection: string, id: string): Promise<DocumentRecord | null> {
+    return this.#read((d) => d.get(space, collection, id));
+  }
+  find(space: DocSpace, collection: string, query: Json): Promise<Record<string, unknown>> {
+    return this.#read((d) => d.find(space, collection, query));
+  }
+  aggregate(space: DocSpace, collection: string, request: Json): Promise<Record<string, unknown>> {
+    return this.#read((d) => d.aggregate(space, collection, request));
+  }
+
+  apply(space: DocSpace, ops: Json[]): Promise<Array<Record<string, unknown>>> {
+    return this.#serial(async () => {
+      await this.#init();
+      const client = await this.#pool.connect();
+      const lockKey = `bc_documents:${this.botId}`;
+      try {
+        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [lockKey]);
+        try {
+          await this.#sync(client);
+          let results: Array<Record<string, unknown>>;
+          try {
+            results = this.#docs.apply(space, ops);
+          } catch (error) {
+            this.#docs.takePending();
+            throw error;
+          }
+          const pending = this.#docs.takePending();
+          try {
+            await client.query('BEGIN');
+            for (const w of pending) {
+              if (w.doc !== null) {
+                await client.query(
+                  `INSERT INTO bc_documents (bot_id, space_kind, space_id, collection, id, doc) VALUES ($1, $2, $3, $4, $5, $6)
+                   ON CONFLICT (bot_id, space_kind, space_id, collection, id) DO UPDATE SET doc = EXCLUDED.doc`,
+                  [this.botId, w.kind, w.spaceId, w.collection, w.id, w.doc],
+                );
+              } else {
+                await client.query(
+                  'DELETE FROM bc_documents WHERE bot_id = $1 AND space_kind = $2 AND space_id = $3 AND collection = $4 AND id = $5',
+                  [this.botId, w.kind, w.spaceId, w.collection, w.id],
+                );
+              }
+            }
+            const bumped = await client.query(
+              `INSERT INTO bc_doc_meta (bot_id, rev) VALUES ($1, 1)
+               ON CONFLICT (bot_id) DO UPDATE SET rev = bc_doc_meta.rev + 1 RETURNING rev`,
+              [this.botId],
+            );
+            await client.query('COMMIT');
+            this.#rev = Number(bumped.rows[0].rev);
+          } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
+            this.#rev = -1; // la mémoire a avancé mais pas la base : tout relire au prochain accès
+            throw error;
+          }
+          return results;
+        } finally {
+          await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [lockKey]).catch(() => {});
+        }
+      } finally {
+        client.release();
+      }
+    });
+  }
+
+  async close(): Promise<void> {
+    await this.#pool.end().catch(() => {});
+  }
+}
+
 /** Passerelle `bc.db` d'un runner sans Manager : une base SQLite par bot dans `dir`. */
 export class LocalDocumentsGateway implements DocumentsGateway {
   readonly #dir: string;
   readonly #limits: { maxDocBytes: number; maxTxnOps: number; maxPage: number };
   readonly #now: () => Date;
   readonly #bots = new Map<string, BotDocuments>();
+  readonly #shared = new Map<string, { url: string; docs: SharedBotDocuments }>();
+
+  /** Appelé au démarrage ou au rechargement d'un bot : `url` vide = SQLite local. */
+  async setBotSharedDatabase(botId: string, url: string | undefined | null): Promise<void> {
+    const id = botId.trim();
+    const wanted = (url ?? '').trim();
+    const current = this.#shared.get(id);
+    if (current && current.url === wanted) return;
+    if (current) {
+      this.#shared.delete(id);
+      await current.docs.close();
+    }
+    if (wanted) {
+      this.#shared.set(id, { url: wanted, docs: new SharedBotDocuments(wanted, id, this.#limits, this.#now) });
+    }
+  }
 
   constructor(options: LocalDocumentsOptions) {
     this.#dir = options.dir;
@@ -783,21 +963,37 @@ export class LocalDocumentsGateway implements DocumentsGateway {
       bot.close();
     }
     this.#bots.clear();
+    for (const entry of this.#shared.values()) {
+      void entry.docs.close();
+    }
+    this.#shared.clear();
+  }
+
+  #sharedFor(botId: string): SharedBotDocuments | null {
+    return this.#shared.get(botId.trim())?.docs ?? null;
   }
 
   async apply(botId: string, space: DocSpace, ops: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+    const shared = this.#sharedFor(botId);
+    if (shared) return shared.apply(space, ops);
     return this.#bot(botId).apply(space, ops);
   }
 
   async get(botId: string, space: DocSpace, collection: string, id: string): Promise<DocumentRecord | null> {
+    const shared = this.#sharedFor(botId);
+    if (shared) return shared.get(space, collection, id);
     return this.#bot(botId).get(space, collection, id);
   }
 
   async find(botId: string, space: DocSpace, collection: string, query: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const shared = this.#sharedFor(botId);
+    if (shared) return shared.find(space, collection, query);
     return this.#bot(botId).find(space, collection, query);
   }
 
   async aggregate(botId: string, space: DocSpace, collection: string, request: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const shared = this.#sharedFor(botId);
+    if (shared) return shared.aggregate(space, collection, request);
     return this.#bot(botId).aggregate(space, collection, request);
   }
 }
