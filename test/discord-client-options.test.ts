@@ -12,6 +12,11 @@ import {
 import { GatewayIntentBits, GuildMemberManager, PresenceManager, VoiceStateManager } from 'discord.js';
 
 describe('buildDiscordClientOptions', () => {
+  it('ouvre tous les shards recommandés seulement avec le sharding automatique', () => {
+    expect(buildDiscordClientOptions({ Guilds: true }).shards).toBeUndefined();
+    expect(buildDiscordClientOptions({ Guilds: true }, undefined, undefined, undefined, true).shards).toBe('auto');
+  });
+
   it('disables message and reaction caches by default', () => {
     const options = buildDiscordClientOptions({ Guilds: true });
     expect(options.makeCache).toBeDefined();

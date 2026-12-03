@@ -254,6 +254,8 @@ export const jsBotConfigSchema = z.object({
   /** Musique Lavalink (objet `voice` des scripts) ; absent = éteinte. Réservé au Premium (appliqué par le Manager). */
   lavalink: lavalinkConfigSchema,
   autoRestart: z.boolean().default(true),
+  /** Sharding automatique (tous les shards recommandés par Discord) ; réservé aux offres payantes, appliqué par le Manager. */
+  autoSharding: z.boolean().default(false),
   presence: presenceSchema,
   databaseConfig: databaseConfigSchema.default({ type: 'none' }),
   commands: z.array(commandHandlerSchema).nullish().transform((value) => value ?? []),
