@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { describe, expect, it } from 'bun:test';
 
 import { readProcessCpuPercent } from '../src/http/server.js';
@@ -11,7 +12,9 @@ describe('readProcessCpuPercent', () => {
     }
     const pct = readProcessCpuPercent('t');
     expect(pct).not.toBeNull();
-    expect(pct!).toBeGreaterThan(20);
+    // Un cœur plein = 100 / nombre de cœurs (% de la machine).
+    expect(pct!).toBeGreaterThan(20 / os.cpus().length);
+    expect(pct!).toBeLessThanOrEqual(100);
   });
 
   it('garde une fenêtre par clé', () => {

@@ -969,7 +969,7 @@ const processCpuMarks = new Map<
 >();
 
 /**
- * CPU de CE processus en % d'un cœur (100 = un cœur plein), mesuré depuis
+ * CPU de CE processus en % de la machine (100 = tous les cœurs, comme le runner Dart), mesuré depuis
  * l'appel précédent de la même clé. null à la première lecture ou si la
  * fenêtre est trop courte (< 250 ms) pour être fiable.
  */
@@ -987,7 +987,11 @@ export function readProcessCpuPercent(key: string): number | null {
   }
   const usedMicros =
     usage.user - mark.usage.user + (usage.system - mark.usage.system);
-  const pct = Number(((usedMicros / 1000 / elapsedMs) * 100).toFixed(2));
+  // En % de la MACHINE (comme la mesure du runner Dart) : 100 = tous les cœurs.
+  const cores = Math.max(1, os.cpus().length);
+  const pct = Number(
+    Math.min(100, (usedMicros / 1000 / elapsedMs / cores) * 100).toFixed(2),
+  );
   processCpuMarks.set(key, { usage, at: now, last: pct });
   return pct;
 }
