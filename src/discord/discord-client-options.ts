@@ -133,17 +133,10 @@ export function buildDiscordClientOptions(
   /** Disjoncteur du bot : lève quand ses appels Discord sont coupés. */
   beforeRequest?: () => void,
   /**
-<<<<<<< Updated upstream
    * Sharding automatique (offres payantes, imposé par le Manager) : le client ouvre tous les shards que Discord
    * recommande, dans ce processus. Sans lui, un seul shard (Discord ferme avec 4011 à 2 500 serveurs).
    */
   autoSharding = false,
-=======
-   * Faux = un seul shard (offre gratuite). Sinon discord.js lit le nombre de shards recommandé par
-   * Discord et les ouvre tous dans ce processus, en respectant `max_concurrency`.
-   */
-  autoSharding = true,
->>>>>>> Stashed changes
 ): ClientOptions {
   const hasGuildMembers = Boolean(intentsMap['Guild Members']);
   const hasVoiceStates = Boolean(intentsMap['Guild Voice States']);

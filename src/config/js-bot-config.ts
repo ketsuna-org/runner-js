@@ -254,17 +254,8 @@ export const jsBotConfigSchema = z.object({
   /** Musique Lavalink (objet `voice` des scripts) ; absent = éteinte. Réservé au Premium (appliqué par le Manager). */
   lavalink: lavalinkConfigSchema,
   autoRestart: z.boolean().default(true),
-<<<<<<< Updated upstream
   /** Sharding automatique (tous les shards recommandés par Discord) ; réservé aux offres payantes, appliqué par le Manager. */
   autoSharding: z.boolean().default(false),
-=======
-  /**
-   * Sharding : vrai ou absent = le bot ouvre le nombre de shards recommandé par Discord (tous dans ce
-   * processus) ; `false` = un seul shard. Le Manager écrit `false` pour une offre gratuite (le sharding
-   * est réservé aux offres payantes) : un tel bot est fermé par Discord (4011) au-delà de 2 500 serveurs.
-   */
-  autoSharding: tolerant('autoSharding', z.boolean()),
->>>>>>> Stashed changes
   presence: presenceSchema,
   databaseConfig: databaseConfigSchema.default({ type: 'none' }),
   commands: z.array(commandHandlerSchema).nullish().transform((value) => value ?? []),

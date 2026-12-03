@@ -26,7 +26,6 @@ import {
   asDiscordUnavailable,
   discordIpBlockRemainingMs,
   formatGatewayCloseMessage,
-  isDiscordGatewayShardingRequiredClose,
   isDiscordGatewayDisallowedIntentsClose,
   isDiscordGatewayFatalClose,
   isDiscordTokenUnauthorized,
@@ -273,14 +272,6 @@ export class JsDiscordRunner {
       }
 
       this.onLog('error', fullDetail);
-      if (isDiscordGatewayShardingRequiredClose(code, event.reason)) {
-        this.onLog(
-          'error',
-          this.config.autoSharding === false
-            ? 'Discord requires sharding (close code 4011): this bot is in more than 2,500 servers. Sharding is available on paid plans.'
-            : 'Discord requires more shards (close code 4011): restart the bot to open the recommended number of shards.',
-        );
-      }
       if (isDiscordGatewayFatalClose(code, event.reason)) {
         void this.handleFatalDisconnect(fullDetail);
       }
@@ -334,11 +325,7 @@ export class JsDiscordRunner {
         undefined,
         (info) => this.restStats.recordInvalidResponse(info),
         () => this.restStats.assertCallsAllowed(),
-<<<<<<< Updated upstream
         this.config.autoSharding === true,
-=======
-        this.config.autoSharding !== false,
->>>>>>> Stashed changes
       ),
     );
     // Visible dans les journaux du bot (donc dans l'app) : pourquoi ses appels Discord sont coupés.

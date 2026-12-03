@@ -213,34 +213,10 @@ export function isDiscordGatewayDisallowedIntentsClose(
   return normalized.includes('disallowed intent');
 }
 
-const GATEWAY_SHARDING_REQUIRED_CODE = 4011;
-
-/**
- * Discord a fermé la passerelle avec le code 4011 : la session portait trop de serveurs
- * (plus de 2 500 par shard). Ce n'est PAS un jeton invalide : il faut plus de shards.
- */
-export function isDiscordGatewayShardingRequiredClose(
-  code: number | null | undefined,
-  reason?: string | null,
-): boolean {
-  if (code === GATEWAY_SHARDING_REQUIRED_CODE) {
-    return true;
-  }
-  const normalized = (reason ?? '').toLowerCase();
-  return normalized.includes('sharding required') || normalized.includes('(4011)');
-}
-
 export function formatGatewayCloseMessage(
   code: number | null | undefined,
   reason?: string | null,
 ): string {
-  if (isDiscordGatewayShardingRequiredClose(code, reason)) {
-    return (
-      'Sharding required (4011) — this bot is in more than 2,500 servers ' +
-      'and Discord asks it to open several shards'
-    );
-  }
-
   if (isDiscordGatewayDisallowedIntentsClose(code, reason)) {
     return (
       'Disallowed intents (4014) — enable the required intents in ' +
@@ -315,11 +291,6 @@ export function isDiscordTokenUnauthorized(error: unknown): boolean {
 
   if (normalized.includes('discord_token_invalid')) {
     return true;
-  }
-
-  // Trop de serveurs pour un seul shard : le jeton est bon, ne pas le déclarer invalide.
-  if (isDiscordGatewayShardingRequiredClose(null, message)) {
-    return false;
   }
 
   if (isDiscordGatewayDisallowedIntentsClose(null, message)) {
