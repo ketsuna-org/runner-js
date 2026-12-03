@@ -137,6 +137,8 @@ export function buildDiscordClientOptions(
    * recommande, dans ce processus. Sans lui, un seul shard (Discord ferme avec 4011 à 2 500 serveurs).
    */
   autoSharding = false,
+  /** Bot réparti sur plusieurs runners : seuls ces shards sont ouverts par ce processus. */
+  shardSplit?: { shardIds: number[]; totalShards: number },
 ): ClientOptions {
   const hasGuildMembers = Boolean(intentsMap['Guild Members']);
   const hasVoiceStates = Boolean(intentsMap['Guild Voice States']);
@@ -144,7 +146,11 @@ export function buildDiscordClientOptions(
 
   return {
     intents: mapIntents(intentsMap),
-    ...(autoSharding ? { shards: 'auto' as const } : {}),
+    ...(shardSplit
+      ? { shards: shardSplit.shardIds, shardCount: shardSplit.totalShards }
+      : autoSharding
+        ? { shards: 'auto' as const }
+        : {}),
     rest: {
       timeout: DISCORD_REST_TIMEOUT_MS,
       retries: DISCORD_REST_RETRIES,

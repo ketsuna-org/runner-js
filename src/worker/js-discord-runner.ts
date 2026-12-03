@@ -326,6 +326,12 @@ export class JsDiscordRunner {
         (info) => this.restStats.recordInvalidResponse(info),
         () => this.restStats.assertCallsAllowed(),
         this.config.autoSharding === true,
+        this.config.shardIds
+          ? {
+              shardIds: this.config.shardIds,
+              totalShards: this.config.totalShards ?? Math.max(...this.config.shardIds) + 1,
+            }
+          : undefined,
       ),
     );
     // Visible dans les journaux du bot (donc dans l'app) : pourquoi ses appels Discord sont coupés.

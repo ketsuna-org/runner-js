@@ -12,6 +12,15 @@ import {
 import { GatewayIntentBits, GuildMemberManager, PresenceManager, VoiceStateManager } from 'discord.js';
 
 describe('buildDiscordClientOptions', () => {
+  it('un bot réparti n\'ouvre que ses shards', () => {
+    const options = buildDiscordClientOptions({ Guilds: true }, undefined, undefined, undefined, true, {
+      shardIds: [3, 4],
+      totalShards: 6,
+    });
+    expect(options.shards).toEqual([3, 4]);
+    expect(options.shardCount).toBe(6);
+  });
+
   it('ouvre tous les shards recommandés seulement avec le sharding automatique', () => {
     expect(buildDiscordClientOptions({ Guilds: true }).shards).toBeUndefined();
     expect(buildDiscordClientOptions({ Guilds: true }, undefined, undefined, undefined, true).shards).toBe('auto');

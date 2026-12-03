@@ -256,6 +256,11 @@ export const jsBotConfigSchema = z.object({
   autoRestart: z.boolean().default(true),
   /** Sharding automatique (tous les shards recommandés par Discord) ; réservé aux offres payantes, appliqué par le Manager. */
   autoSharding: z.boolean().default(false),
+  /** Bot réparti sur plusieurs runners : ce runner n'ouvre que ces shards, parmi `totalShards`. */
+  shardIds: z.array(z.number().int().min(0)).min(1).optional(),
+  totalShards: z.number().int().min(1).optional(),
+  /** Faux sur une instance secondaire : ni tâches planifiées, ni webhooks entrants (ils vivent sur le shard 0). */
+  primaryInstance: z.boolean().optional(),
   presence: presenceSchema,
   databaseConfig: databaseConfigSchema.default({ type: 'none' }),
   commands: z.array(commandHandlerSchema).nullish().transform((value) => value ?? []),
