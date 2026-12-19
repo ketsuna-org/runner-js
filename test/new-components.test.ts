@@ -35,14 +35,20 @@ const colorModalPayload = () => ({
 	},
 });
 
-it('replays an overflow item click as a button interaction', () => {
+// Mirrors discord.js WebSocketManager: it emits `raw`, then handles the same packet object.
+const dispatch = (client: Client, packet: { t: string; d: unknown }): void => {
+	client.emit('raw', packet);
+	(client as unknown as { actions: { InteractionCreate: { handle(d: unknown): void } } }).actions.InteractionCreate.handle(packet.d);
+};
+
+it('dispatches an overflow item click once, as a button interaction', () => {
 	const client = new Client({ intents: [] });
 	const seen: Array<{ button: boolean; customId: string }> = [];
 	client.on('interactionCreate', (i) => {
 		if (i.isMessageComponent()) seen.push({ button: i.isButton(), customId: i.customId });
 	});
 	const dispose = mountOverflowBridge(client, (m) => { throw new Error(m); });
-	client.emit('raw', { t: 'INTERACTION_CREATE', d: overflowPayload() });
+	dispatch(client, { t: 'INTERACTION_CREATE', d: overflowPayload() });
 	expect(seen).toEqual([{ button: true, customId: 'ov_un' }]);
 	dispose();
 	expect(client.listenerCount('raw')).toBe(0);
@@ -56,11 +62,12 @@ it('falls back to values[0] and ignores packets without any id', () => {
 	expect(rewriteOverflowPacket({ t: 'INTERACTION_CREATE', d: { type: 3, data: { component_type: 2, custom_id: 'x' } } })).toBe(false);
 });
 
-it('does not throw into the gateway on a malformed overflow packet', () => {
+it('does not throw into the gateway on a malformed packet', () => {
 	const client = new Client({ intents: [] });
 	const errors: string[] = [];
 	mountOverflowBridge(client, (m) => errors.push(m));
-	expect(() => client.emit('raw', { t: 'INTERACTION_CREATE', d: { type: 3, data: { component_type: 26, custom_id: 'a' } } })).not.toThrow();
+	expect(() => client.emit('raw', undefined)).not.toThrow();
+	expect(() => client.emit('raw', { t: 'INTERACTION_CREATE', d: null })).not.toThrow();
 	expect(errors).toHaveLength(1);
 });
 
@@ -74,6 +81,12 @@ it('exposes the Color Picker integer and a hex string in a modal submit', () => 
 	const field = (received as { fields: { getField(id: string): { value: number; hex?: string } } }).fields.getField('color');
 	expect(field.value).toBe(7546995);
 	expect(field.hex).toBe('#732873');
+});
+
+it('leaves fields that are not Color Pickers without hex', () => {
+	const field: { type: number; value: number; hex?: string } = { type: 4, value: 5 };
+	enrichModalColorFields({ fields: { fields: new Map([['a', field]]) } } as unknown as Parameters<typeof enrichModalColorFields>[0]);
+	expect(field.hex).toBeUndefined();
 });
 
 it('converts color integers to hex and rejects invalid values', () => {

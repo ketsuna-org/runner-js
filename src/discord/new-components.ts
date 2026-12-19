@@ -32,15 +32,14 @@ export function rewriteOverflowPacket(packet: RawInteractionPacket): boolean {
 }
 
 /**
- * discord.js ignores type 26 interactions. Replay them as button interactions so every handler (filters,
- * `customId`, `isButton()`) sees them like a button click. Never throws into the gateway.
+ * discord.js ignores type 26 interactions. It emits `raw` and then handles the very same packet object, so
+ * rewriting `packet.d` in place here makes it dispatch the click once, as a button interaction (filters,
+ * `customId`, `isButton()` all work). Never throws into the gateway.
  */
 export function mountOverflowBridge(client: Client, onError: (message: string) => void): () => void {
 	const onRaw = (packet: RawInteractionPacket): void => {
 		try {
-			if (!rewriteOverflowPacket(packet)) return;
-			(client as unknown as { actions: { InteractionCreate: { handle(data: unknown): void } } })
-				.actions.InteractionCreate.handle(packet.d);
+			rewriteOverflowPacket(packet);
 		} catch (error) {
 			onError(`Overflow interaction ignored: ${error instanceof Error ? error.message : String(error)}`);
 		}
