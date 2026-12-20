@@ -1,4 +1,5 @@
 import { InfrastructureError, isInfrastructureError } from '../runtime/infrastructure-error.js';
+import { enrichModalColorFields, mountOverflowBridge } from './new-components.js';
 import { recordChannelMessage } from '../runtime/channel-activity.js';
 import {
   Events,
@@ -212,6 +213,7 @@ export class HandlerRegistry {
   mount(): void {
     this.unmountRoutes();
     this.staticPrefixes = resolveCommandPrefixes(this.config);
+    this.disposers.push(mountOverflowBridge(this.client, (message) => this.emitLog('warn', message)));
 
     for (const command of this.config.commands ?? []) {
       if (command.enabled === false) {
@@ -900,6 +902,7 @@ export class HandlerRegistry {
     partial: ScriptRunPartial,
     options: { timeoutMs?: number } = {},
   ): Promise<TaskRunOutcome> {
+    enrichModalColorFields(partial.interaction);
     const startedAt = Date.now();
     // Le timeout ne tue pas le script : `settled` dit au planificateur quand il se termine vraiment.
     let timedOut = false;
